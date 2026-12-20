@@ -33,7 +33,7 @@ export function Shell({ user, active, children }) {
           <small>{user.role}</small>
           <a href="/password">Change password</a>
           <form action={logout}>
-            <button className="quiet">Sign out</button>
+            <button className="quiet">Sign out / switch user</button>
           </form>
         </div>
       </aside>

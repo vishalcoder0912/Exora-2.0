@@ -33,6 +33,10 @@ npm run dev
 
 Open http://localhost:3000. Sign in with your bootstrap admin credentials, change your password, sign in again, then create employees and managers from Team. Remove BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD from .env.local after success. Never upload them to Vercel. The setup script creates indexes/departments and will not overwrite an existing admin.
 
+## Separate logins in different browsers
+
+Each browser (or private/incognito window) stores its own HTTP-only session cookie, so the same workspace can be open as different users at the same time. Sign in as admin in Chrome, then open Firefox or a private window and sign in as a manager or employee. Signing out from one browser deletes only that browser's session; the other browser stays signed in. The per-user AI limit is tracked by account, so each signed-in account has its own 3/hour allowance while the 20/day workspace cap is shared. Changing a password or deactivating an account intentionally ends every session for that account, so sign in again in each browser after either action.
+
 ## OpenRouter cloud summaries
 
 After the database and user account are ready, add one server variable to `.env.local` or `.env` in this directory. For Vercel, set it under Project Settings → Environment Variables. Use the [OpenRouter key page](https://openrouter.ai/keys). Never put a real key in the template or a public variable.
@@ -45,8 +49,8 @@ Restart the development server or redeploy. If upgrading from the older example,
 
 1. Sign in as an admin or department manager. Open **Overview → Executive brief**. Employees always get their own calculated summary.
 2. When there are two or more action types, select **Prioritize with AI**. For a test workspace, create an overdue open task and a lead awaiting a callback. Loading a page never spends a request.
-3. The server sends scoped numerical counts and fixed action codes. It sends no staff identifiers, customer fields, notes or credentials in the prompt. GPT-OSS chooses the order of two eligible actions. The server formats those actions alongside database totals, without exposing arbitrary generated text.
-4. Only `openai/gpt-oss-20b:free` is requested. Price ceilings are zero, alternate providers are disabled, and the request excludes providers flagged for data collection. If a matching route is unavailable, or if generation fails, the local brief remains. Review provider terms before sharing even aggregate data.
+3. The server sends scoped numerical counts and fixed action codes. It sends no staff identifiers, customer fields, notes or credentials in the prompt. GLM 5.3 chooses the order of two eligible actions. The server formats those actions alongside database totals, without exposing arbitrary generated text.
+4. Only `z-ai/glm-5.3:free` is requested (free route, zero price ceilings). Price ceilings are zero, alternate providers are disabled, and the request excludes providers flagged for data collection. If a matching route is unavailable, or if generation fails, the local brief remains. Review provider terms before sharing even aggregate data.
 5. The service reuses successful priorities for 15 minutes by scope, counts and date. It limits attempts to three per user per hour and 20 total per UTC day. Optional `AI_DAILY_LIMIT` accepts 1–50. Zero turns off generation. Provider quotas are separate. Repeated calls do not retry automatically.
 
 The CRM uses its own OpenRouter integration. No changes are required to the original browser demo. For an access warning, check the project environment and key. A limit notice can indicate app or provider throttling. When a response cannot be verified, the next manual request can try again.
@@ -89,6 +93,7 @@ Read:
 - https://vercel.com/legal/terms
 - https://vercel.com/pricing
 - https://www.mongodb.com/docs/atlas/reference/free-shared-limitations/
-- https://openrouter.ai/openai/gpt-oss-20b:free
+- https://openrouter.ai/z-ai/glm-5.3:free
 - https://nextjs.org/docs/app/guides/authentication
 - https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
+

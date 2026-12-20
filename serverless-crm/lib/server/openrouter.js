@@ -3,7 +3,7 @@ import { digest } from "../crypto.mjs";
 import { scope, briefFacts, deterministicBrief, LEAD_STATES, TASK_STATES } from "../policy.mjs";
 
 const endpoint = "https://openrouter.ai/api/v1/chat/completions";
-const model = "openai/gpt-oss-20b:free";
+const model = "z-ai/glm-5.3:free";
 const instructions = [
   "Prioritize CRM work using the provided counts. Overdue tasks are a subset of unfinished work.",
   "Choose the most useful actions in order of urgency and volume. Avoid duplicate actions.",
@@ -133,7 +133,7 @@ export async function buildBrief({
       return {
         ...local,
         status,
-        source: "OpenRouter · GPT-OSS 20B",
+        source: "OpenRouter · GLM 5.3 (free)",
         text:
           briefFacts(counts) +
           "\n\nRecommended priorities\n" +

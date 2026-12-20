@@ -89,7 +89,7 @@ test("single-key setup pins the free endpoint and sends only counts and allowed 
   assert.equal(init.redirect, "error");
   assert.equal(init.cache, "no-store");
   assert.ok(init.signal instanceof AbortSignal);
-  assert.equal(body.model, "openai/gpt-oss-20b:free");
+  assert.equal(body.model, "z-ai/glm-5.3:free");
   assert.deepEqual(body.provider, {
     allow_fallbacks: false,
     data_collection: "deny",
