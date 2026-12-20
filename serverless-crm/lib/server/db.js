@@ -1,15 +1,15 @@
 import "server-only";
+import { loadLocalEnv } from "../load-env.mjs";
+loadLocalEnv();
 import { ObjectId } from "mongodb";
-import { databaseClient, databaseName } from "../database.mjs";
+import { openDatabaseClient, databaseName } from "../database.mjs";
 import { validId } from "../policy.mjs";
 let promise;
 export async function db() {
   const name = databaseName(process.env);
   if (!promise) {
-    const client = databaseClient(process.env.MONGODB_URI);
-    promise = client.connect().catch(async (err) => {
+    promise = openDatabaseClient(process.env.MONGODB_URI).catch((err) => {
       promise = undefined;
-      await client.close().catch(() => {});
       throw err;
     });
   }
