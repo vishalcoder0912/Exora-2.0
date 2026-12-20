@@ -21,7 +21,7 @@ export function loadLocalEnv() {
       const path = resolve(root, name);
       if (seen.has(path)) continue;
       seen.add(path);
-      if (existsSync(path)) {
+      if (existsSync(/*turbopackIgnore: true*/ path)) {
         try { process.loadEnvFile(path); } catch { /* ignore unreadable env file */ }
       }
     }
