@@ -1,8 +1,48 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { canManage } from "../policy.mjs";
 
 const names = { hr: "Human resources", sales: "Sales pipeline", tasks: "Task progress" };
+
+function privateAddress(value) {
+  let ip = String(value).toLowerCase();
+  if (ip.startsWith("::ffff:") && isIP(ip.slice(7)) === 4) ip = ip.slice(7);
+  const version = isIP(ip);
+  if (version === 4) {
+    const [a, b] = ip.split(".").map(Number);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      a >= 224
+    );
+  }
+  if (version === 6) return !/^[23]/.test(ip);
+  return false;
+}
+
+async function assertSafeEndpoint(host, local, production) {
+  if (
+    !local &&
+    (host === "localhost" || host.endsWith(".localhost") || host === "metadata.google.internal")
+  )
+    throw new Error("Invalid panel endpoint");
+  const literal = isIP(host);
+  if (literal && privateAddress(host) && !local) throw new Error("Invalid panel endpoint");
+  // Configured endpoints must resolve publicly before a production request is attempted.
+  if (!literal && production) {
+    const addresses = await lookup(host, { all: true, verbatim: true });
+    if (!addresses.length || addresses.some(({ address }) => privateAddress(address)))
+      throw new Error("Invalid panel endpoint");
+  }
+}
 
 export async function bounded(work, ms) {
   const controller = new AbortController();
@@ -40,12 +80,15 @@ function safeFragment(name, view) {
   return html;
 }
 
-async function remotePanel(url, token, panel, counts, signal, request) {
+async function remotePanel(url, token, panel, counts, signal, request, env = process.env) {
   const target = new URL(url);
+  const host = target.hostname.replace(/^\[|\]$/g, "").toLowerCase();
   const local =
-    process.env.NODE_ENV !== "production" && ["127.0.0.1", "localhost"].includes(target.hostname);
+    env.NODE_ENV !== "production" &&
+    ["127.0.0.1", "localhost", "::1"].includes(host) &&
+    target.protocol === "http:";
   if (
-    (target.protocol !== "https:" && !(local && target.protocol === "http:")) ||
+    (target.protocol !== "https:" && !local) ||
     target.username ||
     target.password ||
     target.search ||
@@ -54,6 +97,7 @@ async function remotePanel(url, token, panel, counts, signal, request) {
     token.length < 32
   )
     throw new Error("Invalid panel endpoint");
+  await assertSafeEndpoint(host, local, env.NODE_ENV === "production");
   const response = await request(target, {
     method: "POST",
     redirect: "error",
@@ -85,6 +129,10 @@ function frame(panel, html, status) {
     "Cache-Control": "private, no-store",
     "X-Frame-Options": "SAMEORIGIN",
     "X-Content-Type-Options": "nosniff",
+    "X-Permitted-Cross-Domain-Policies": "none",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Origin-Agent-Cluster": "?1",
     "Referrer-Policy": "no-referrer",
     "Content-Security-Policy":
       "default-src 'none'; style-src 'nonce-" +
@@ -118,7 +166,7 @@ export async function servePanel(
       signal.throwIfAborted();
       const url = env[key + "URL"];
       const view = url
-        ? await remotePanel(url, env[key + "TOKEN"], panel, counts, signal, request)
+        ? await remotePanel(url, env[key + "TOKEN"], panel, counts, signal, request, env)
         : (await load()).render(counts);
       return frame(panel, safeFragment(panel, view), 200);
     }, timeout);

@@ -3,15 +3,23 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db, oid, safeUser } from "./db.js";
 import { digest, sessionToken } from "../crypto.mjs";
-const name = process.env.NODE_ENV === "production" ? "__Host-exora_session" : "exora_session";
+import { hasFeature, resolveFeatures } from "../features.mjs";
+import {
+  sessionCookieName,
+  sessionCookieOptions,
+  clearSessionCookieOptions,
+} from "../session-cookie.mjs";
+const name = sessionCookieName();
 const ttl = 8 * 60 * 60 * 1000;
+const idle = 30 * 60 * 1000;
 export async function userFromSession() {
   const token = (await cookies()).get(name)?.value;
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
+  const now = new Date();
   const d = await db(),
     session = await d
       .collection("sessions")
-      .findOne({ _id: digest(token), expiresAt: { $gt: new Date() } });
+      .findOne({ _id: digest(token), expiresAt: { $gt: now }, lastSeenAt: { $gt: new Date(now.getTime() - idle) } });
   if (!session) return null;
   const doc = await d
     .collection("users")
@@ -36,41 +44,47 @@ export async function userFromSession() {
     !/^[a-f0-9]{24}$/.test(doc.departmentId)
   )
     return null;
-  return safeUser(doc);
+  if (now.getTime() - session.lastSeenAt.getTime() > 5 * 60000)
+    await d.collection("sessions").updateOne({ _id: session._id, lastSeenAt: session.lastSeenAt }, { $set: { lastSeenAt: now } });
+  const user = safeUser(doc);
+  const department = await d.collection("departments").findOne({ _id: oid(user.departmentId) }, { projection: { name: 1, key: 1, features: 1 } });
+  if (!department) return null;
+  return { ...user, departmentName: department.name, departmentKey: department.key, features: resolveFeatures(user.role, department.key, department.features?.[user.role]) };
 }
-export async function requireUser(allowPasswordChange = false) {
+export async function requireUser(step) {
   const user = await userFromSession();
   if (!user) redirect("/login");
-  if (user.needsPasswordChange && !allowPasswordChange) redirect("/password");
+  if (user.needsPasswordChange && step !== "password") redirect("/password");
   return user;
+}
+export async function requireFeature(feature) {
+  const user = await requireUser();
+  if (!hasFeature(user, feature)) redirect("/dashboard?notice=feature_denied");
+  return user;
+}
+export async function panelUser(feature) {
+  const user = await userFromSession();
+  return user && !user.needsPasswordChange && hasFeature(user, feature) ? user : null;
 }
 export async function createSession(user) {
   const d = await db(),
     token = sessionToken(),
     expiresAt = new Date(Date.now() + ttl);
+  const browser = await cookies();
+  const previous = browser.get(name)?.value;
+  if (previous && /^[a-f0-9]{64}$/.test(previous))
+    await d.collection("sessions").deleteOne({ _id: digest(previous) });
   await d
     .collection("sessions")
-    .insertOne({ _id: digest(token), userId: user.id, authVersion: user.authVersion, expiresAt });
-  (await cookies()).set(name, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    expires: expiresAt,
-  });
+    .insertOne({ _id: digest(token), userId: user.id, authVersion: user.authVersion, expiresAt, lastSeenAt: new Date() });
+  browser.set(name, token, sessionCookieOptions(expiresAt));
 }
 export async function destroySession() {
   const c = await cookies(),
     token = c.get(name)?.value;
   if (token && /^[a-f0-9]{64}$/.test(token))
     await (await db()).collection("sessions").deleteOne({ _id: digest(token) });
-  c.set(name, "", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: 0,
-  });
+  c.set(name, "", clearSessionCookieOptions());
 }
 export async function rateLimit(key, limit, windowMs) {
   const now = Date.now(),

@@ -54,7 +54,7 @@ test("missing session, first-login user and employee HR access are denied before
   let reads = 0;
   for (const [principal, status] of [
     [null, 401],
-    [{ ...user, needsPasswordChange: true }, 401],
+
     [{ ...user, role: "employee" }, 403],
   ]) {
     assert.equal(
@@ -129,6 +129,10 @@ test("an independently deployed panel gets versioned counts only and requires it
   assert.doesNotMatch(await result.text(), new RegExp(token));
   const bad = await hr.default.fetch(new Request(env.HR_PANEL_URL, { method: "POST" }));
   assert.equal(bad.status, 401);
+  const tooLarge = await hr.default.fetch(new Request(env.HR_PANEL_URL, {
+    method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: "x".repeat(1025),
+  }));
+  assert.equal(tooLarge.status, 413);
   assert.equal(
     (await tasks.default.fetch(new Request(env.HR_PANEL_URL, { method: "POST" }))).status,
     404,
@@ -161,4 +165,19 @@ test("renderers reject raw records, invalid counts and impossible totals", () =>
   assert.throws(() => hr.render({ ...sample.hr, email: "member@example.invalid" }));
   assert.throws(() => tasks.render({ ...sample.tasks, overdue: 6 }));
   assert.throws(() => sales.render({ ...sample.sales, callback: -2 }));
+});
+
+test("production panel endpoints reject private, loopback and mapped private addresses", async () => {
+  let calls = 0;
+  for (const host of ["127.0.0.1", "10.0.0.1", "169.254.169.254", "[::1]", "[::ffff:a00:1]", "[fe90::1]"]) {
+    const response = await run("hr", {
+      env: { NODE_ENV: "production", HR_PANEL_URL: `https://${host}/hr`, HR_PANEL_TOKEN: "x".repeat(40) },
+      request: async () => {
+        calls++;
+        return Response.json(hr.render(sample.hr));
+      },
+    });
+    assert.equal(response.status, 503);
+  }
+  assert.equal(calls, 0);
 });

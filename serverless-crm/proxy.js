@@ -1,6 +1,14 @@
 import { NextResponse } from "next/server";
 import { randomBytes } from "node:crypto";
+import { permitsBrowserRequest } from "./lib/browser-origin.mjs";
 export function proxy(request) {
+  if (!permitsBrowserRequest(request.method, request.headers, request.nextUrl)) {
+    console.warn("Security: rejected non-origin CRM request");
+    return new NextResponse("Forbidden", {
+      status: 403,
+      headers: { "Cache-Control": "private, no-store", "Content-Type": "text/plain" },
+    });
+  }
   // Panel handlers send their own script-free, same-origin frame policy.
   if (/^\/panels\/(hr|tasks|sales)\/?$/.test(request.nextUrl.pathname)) return NextResponse.next();
   const nonce = randomBytes(18).toString("base64"),

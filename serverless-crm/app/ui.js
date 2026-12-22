@@ -1,4 +1,5 @@
 import { logout } from "./actions.js";
+import { FEATURES, hasFeature } from "../lib/features.mjs";
 export function Brand() {
   return (
     <div className="brand">
@@ -13,9 +14,8 @@ export function Brand() {
 export function Shell({ user, active, children }) {
   const nav = [
     ["dashboard", "Overview"],
-    ["leads", "Leads"],
-    ["tasks", "Tasks"],
-    ...(user.role === "employee" ? [] : [["team", "Team"]]),
+    ...FEATURES.filter(feature => hasFeature(user, feature.id)).map(feature => [feature.id, feature.label]),
+    ...(hasFeature(user, "access") ? [["access", "Feature access"]] : []),
   ];
   return (
     <div className="shell">
@@ -31,6 +31,7 @@ export function Shell({ user, active, children }) {
         <div className="profile">
           <strong>{user.name}</strong>
           <small>{user.role}</small>
+          <small>{user.departmentName}</small>
           <a href="/password">Change password</a>
           <form action={logout}>
             <button className="quiet">Sign out / switch user</button>
@@ -54,8 +55,15 @@ export function Notice({ notice }) {
     saved: "Changes saved.",
     failed:
       "Request could not be completed. Check permissions, required fields or refresh for the latest version.",
-    invalid: "Unable to sign in. Check credentials or wait before retrying.",
+    feature_denied: "This feature is disabled for your department or role. Contact your administrator.",
+    invalid: "Unable to sign in. Check your email and password, or wait before retrying.",
     password: "Password updated. Sign in again.",
+    password_length: "Both passwords must be 12–128 bytes long.",
+    password_same: "Choose a new password that is different from your current password.",
+    password_current: "The current password is incorrect. Enter the password you used to sign in.",
+    password_limited: "Too many password change attempts. Try again in an hour.",
+    password_conflict: "Your account session has changed. Sign out and sign in before trying again.",
+    password_unavailable: "The password could not be updated. Please try again or contact your administrator.",
     generated: "Priorities are ready.",
     cached: "Showing the saved priorities.",
     limited: "Request limit reached. Your local summary is still available.",
@@ -65,10 +73,10 @@ export function Notice({ notice }) {
     ai_invalid: "The AI response could not be verified. Showing the local summary.",
     unavailable: "Free AI is unavailable. Showing the local summary.",
   };
-  return Object.hasOwn(messages, notice) ? (
+  return typeof notice === "string" && Object.hasOwn(messages, notice) ? (
     <div
       role="status"
-      className={"notice " + (["failed", "invalid"].includes(notice) ? "warning" : "")}
+      className={"notice " + (["failed", "invalid", "feature_denied"].includes(notice) || notice.startsWith("password_") ? "warning" : "")}
     >
       {messages[notice]}
     </div>

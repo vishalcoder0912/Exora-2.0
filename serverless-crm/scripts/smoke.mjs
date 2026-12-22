@@ -21,7 +21,20 @@ try {
     await delay(250);
   }
   assert.ok(started, "Server did not start; run npm run build first.");
-  for (const page of ["/dashboard", "/leads", "/tasks", "/team", "/password"]) {
+  for (const [path, method, headers] of [
+    ["/login", "POST", { origin: "https://untrusted.example", "sec-fetch-site": "cross-site" }],
+    ["/dashboard", "GET", { "sec-fetch-site": "same-site" }],
+    ["/panels/tasks", "GET", { "sec-fetch-site": "cross-site" }],
+    ["/login", "OPTIONS", { origin: "https://untrusted.example" }],
+    ["/login", "POST", {}],
+  ]) {
+    const rejected = await fetch(base + path, { method, headers, redirect: "manual" });
+    assert.equal(rejected.status, 403);
+    assert.equal(rejected.headers.get("access-control-allow-origin"), null);
+    assert.match(rejected.headers.get("cache-control") || "", /no-store/);
+  }
+  console.log("PASS cross-origin requests, preflights and origin-less mutations denied");
+  for (const page of ["/dashboard", "/leads", "/tasks", "/team", "/password", "/hr", "/ai", "/access"]) {
     const r = await fetch(base + page, { redirect: "manual" });
     assert.equal(r.status, 307);
     assert.equal(r.headers.get("location"), "/login");

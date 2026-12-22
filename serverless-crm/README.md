@@ -1,4 +1,4 @@
-# EXORA — Serverless CRM (lean MVP)
+# EXORA â€” Serverless CRM (lean MVP)
 
 See the [dashboard architecture and outage drill](PANELS.md) for HR, sales and task isolation.
 
@@ -9,7 +9,7 @@ This directory contains a separate Next.js app for shared sales and task managem
 - Admin: company overview, add departments, create manager/employee accounts, deactivate accounts; all leads/tasks.
 - Manager: department overview, team roster, create/transfer leads only to own department, assign tasks within department.
 - Employee: only assigned records within own department; change lead/task statuses and request personal aggregate summaries.
-- Leads: untouched → callback/interested/not interested/converted; transfer resets status to untouched.
+- Leads: untouched â†’ callback/interested/not interested/converted; transfer resets status to untouched.
 - Tasks: open/in progress/completed, due dates and overdue counts.
 - Dashboard: computed metrics from MongoDB, not sample figures.
 - AI: optional OpenRouter free model; scoped numeric aggregates only, no emails/names/notes; no autonomous writes. Rule-based summaries need only the database. AI disabled by default.
@@ -33,7 +33,11 @@ npm run setup
 npm run dev
 ```
 
-Open http://localhost:3000. Sign in with your bootstrap admin credentials, change your password, sign in again, then create employees and managers from Team. Remove BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD from .env.local after success. Never upload them to Vercel. The setup script creates indexes/departments and will not overwrite an existing admin.
+Open http://localhost:3000. Sign in with your bootstrap admin credentials, change your password, and sign in again before accessing the CRM. Then create employees and managers from Team. Remove BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD from .env.local after success. Never upload them to Vercel. The setup script creates indexes/departments and will not overwrite an existing admin.
+
+An admin can reset a manager or employee's password after re-entering their own password. The reset invalidates all earlier sessions. Local development listens on loopback only; production must use HTTPS.
+
+For demo accounts, fill the `DEMO_*_EMAIL` and `DEMO_*_PASSWORD` entries in `.env.local` and run `npm run seed:users`. Keep the sample email addresses when using `npm run seed:data`, since those fixtures reference them. Existing accounts are skipped and their passwords remain unchanged. The temporary login passwords are local setup credentials; passwords changed through the CRM are stored as hashes in MongoDB.
 
 ## Separate logins in different browsers
 
@@ -41,7 +45,7 @@ Each browser (or private/incognito window) stores its own HTTP-only session cook
 
 ## OpenRouter cloud summaries
 
-After the database and user account are ready, add one server variable to `.env.local` or `.env` in this directory. For Vercel, set it under Project Settings → Environment Variables. Use the [OpenRouter key page](https://openrouter.ai/keys). Never put a real key in the template or a public variable.
+After the database and user account are ready, add one server variable to `.env.local` or `.env` in this directory. For Vercel, set it under Project Settings â†’ Environment Variables. Use the [OpenRouter key page](https://openrouter.ai/keys). Never put a real key in the template or a public variable.
 
 ```dotenv
 OPENROUTER_API_KEY=your_private_key_here
@@ -49,11 +53,11 @@ OPENROUTER_API_KEY=your_private_key_here
 
 Restart the development server or redeploy. If upgrading from the older example, delete the old `AI_ENABLED=false` line to opt in. An explicit false disables requests even with a key. The old `AI_MODEL` value is ignored. Leave the key unset for local summaries only.
 
-1. Sign in as an admin or department manager. Open **Overview → Executive brief**. Employees always get their own calculated summary.
+1. Sign in as an admin or department manager. Open **Overview â†’ Executive brief**. Employees always get their own calculated summary.
 2. When there are two or more action types, select **Prioritize with AI**. For a test workspace, create an overdue open task and a lead awaiting a callback. Loading a page never spends a request.
 3. The server sends scoped numerical counts and fixed action codes. It sends no staff identifiers, customer fields, notes or credentials in the prompt. GLM 5.3 chooses the order of two eligible actions. The server formats those actions alongside database totals, without exposing arbitrary generated text.
 4. Only `z-ai/glm-5.3:free` is requested (free route, zero price ceilings). Price ceilings are zero, alternate providers are disabled, and the request excludes providers flagged for data collection. If a matching route is unavailable, or if generation fails, the local brief remains. Review provider terms before sharing even aggregate data.
-5. The service reuses successful priorities for 15 minutes by scope, counts and date. It limits attempts to three per user per hour and 20 total per UTC day. Optional `AI_DAILY_LIMIT` accepts 1–50. Zero turns off generation. Provider quotas are separate. Repeated calls do not retry automatically.
+5. The service reuses successful priorities for 15 minutes by scope, counts and date. It limits attempts to three per user per hour and 20 total per UTC day. Optional `AI_DAILY_LIMIT` accepts 1â€“50. Zero turns off generation. Provider quotas are separate. Repeated calls do not retry automatically.
 
 The CRM uses its own OpenRouter integration. No changes are required to the original browser demo. For an access warning, check the project environment and key. A limit notice can indicate app or provider throttling. When a response cannot be verified, the next manual request can try again.
 
@@ -69,11 +73,12 @@ Vercel Hobby is personal/non-commercial only; use it strictly for eligible perso
 
 ## Security implementation
 - Passwords salted with scrypt (N=32768, r=8, p=3 per OWASP alternatives); temporary credentials must be changed.
-- 256-bit opaque session tokens, hashed in MongoDB, 8-hour expiry, HTTP-only secure production cookies with SameSite=Lax, auth version checks and account deactivation.
+- 256-bit opaque session tokens, hashed in MongoDB, 8-hour expiry and 30-minute idle timeout, HTTP-only host-only secure production cookies with SameSite=Strict, auth version checks and account deactivation. Signing in rotates only the current browser's session.
+- Browser requests from any other origin (including sibling subdomains) and cross-origin preflights are rejected. POST requests require a matching Origin header. Open the CRM directly in the address bar when arriving from an external website.
 - No public registration. Accounts are created by admin only. Bootstrap admin is deliberately not editable/deactivatable through UI.
 - Every privileged mutation checks current role and scope from database, not browser fields. Object IDs and field enums validated; fixed query shapes.
-- Version-based atomic lead/task changes with inline history. Retain newest 100 events per record; managers/admins see latest 10 in UI. This is not a permanent tamper-proof audit store. Account/department operations write separate audit events (not transactional).
-- Distributed fixed-window login throttling (per account and per trusted Vercel IP; local environment uses a shared fingerprint). Enable edge/WAF protections for production.
+- Version-based atomic lead/task changes with inline history, retaining the newest 100 events per record. Account/department mutations commit alongside their audit entries in MongoDB transactions. The admin Team page shows recent security activity. Connect structured security logs and throttling alerts to your production monitoring system for notification and retention.
+- Distributed login throttling per trusted Vercel IP and per IP/account pair. Local development uses a shared fingerprint. Enable edge/WAF protections for production.
 - CSP nonce generated per request; frame denial, no-sniff, no-referrer, restricted permissions, private/no-store, browser source maps disabled. Next.js Server Actions default same-origin checks retained, no broad allowed origins.
 - No browser localStorage, no sensitive server modules in client imports; client framework JS remains necessary.
 - Bounded paging and reused MongoClient per warm instance.
@@ -89,7 +94,7 @@ npm audit --omit=dev
 
 The test suite checks authorization, database configuration, schema preflight and AI behavior with simulated provider responses. CI uses a disposable local MongoDB for migration and concurrency checks. The smoke test covers anonymous redirects, login and headers. Successful tests do not verify production Atlas permissions, live model availability, recovery or capacity.
 
-MVP intentionally uses custom minimal DB sessions to avoid an additional identity bill. For production review, add MFA, secure password reset/recovery and administrative account recovery, central audit/alerting, immutable audit retention, DB least-privilege and backups. Task reassignment and lost-account recovery are not exposed; handle through authorized admin ops until implemented. Manager accounts cannot alter other user roles. Lead/task lists paginate up to 30 records, team/assignee selectors cover up to 300 accounts. No load test has yet established capacity for 200 simultaneous users.
+MVP uses custom DB sessions to avoid an additional identity bill. Admin recovery after a lost password requires identity verification through authorized offline database operations. Production still needs external security alerts, immutable audit retention, verified database backups and least-privilege permissions. Manager accounts cannot alter other user roles. Lead/task lists paginate up to 30 records, team/assignee selectors cover up to 300 accounts. No load test has yet established capacity for 200 simultaneous users.
 
 Read:
 - https://vercel.com/legal/terms

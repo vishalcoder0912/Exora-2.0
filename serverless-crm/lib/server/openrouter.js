@@ -54,9 +54,8 @@ function validOrder(ids, actions) {
   );
 }
 
-async function rank(counts, actions, apiKey, request) {
-  const payload = { counts, eligible: [...actions.keys()], take: Math.min(2, actions.size) };
-  const response = await request(endpoint, {
+async function modelRequest(messages, apiKey, request) {
+  return request(endpoint, {
     method: "POST",
     redirect: "error",
     cache: "no-store",
@@ -64,10 +63,7 @@ async function rank(counts, actions, apiKey, request) {
     headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
     body: JSON.stringify({
       model,
-      messages: [
-        { role: "system", content: instructions },
-        { role: "user", content: JSON.stringify(payload) },
-      ],
+      messages,
       max_tokens: 750,
       reasoning: { effort: "low", exclude: true },
       provider: {
@@ -77,12 +73,32 @@ async function rank(counts, actions, apiKey, request) {
       },
     }),
   });
+}
+
+async function providerData(response) {
+  const chunks = [];
+  let bytes = 0;
+  if (!response.body) return null;
+  for await (const chunk of response.body) {
+    bytes += chunk.length;
+    if (bytes > 65536) return null;
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+async function rank(counts, actions, apiKey, request) {
+  const payload = { counts, eligible: [...actions.keys()], take: Math.min(2, actions.size) };
+  const response = await modelRequest([
+    { role: "system", content: instructions },
+    { role: "user", content: JSON.stringify(payload) },
+  ], apiKey, request);
   if (!response.ok) {
     if (response.status === 429) return { status: "limited" };
     if ([401, 402, 403].includes(response.status)) return { status: "access" };
     return { status: "unavailable" };
   }
-  const data = await response.json();
+  const data = await providerData(response);
   const choice = data?.choices?.[0],
     text = choice?.message?.content;
   if (
@@ -100,6 +116,33 @@ async function rank(counts, actions, apiKey, request) {
     /* Invalid provider output is never displayed. */
   }
   return { status: "ai_invalid" };
+}
+
+export async function answerWorkspace({ user, question, counts, local, useAi, rateLimit, env, request = fetch }) {
+  scope(user);
+  const fallback = { text: local, source: "Workspace data" };
+  const budget = getBudget(env);
+  if (!useAi || !budget || user.role === "employee") return fallback;
+  try {
+    if (!(await rateLimit("ai-user:" + user.id, 3, 3600000)) || !(await rateLimit("ai-global", budget, 86400000)))
+      return { ...fallback, source: "Workspace data · AI limit reached" };
+    const response = await modelRequest([
+      {
+        role: "system",
+        content:
+          "You are EXORA's CRM assistant. Answer only the user's exact question using only the numeric workspace counts provided. " +
+          "Do not mention unrelated metrics, domains, or totals. Do not give advice unless the user asked for advice, priority, or next steps. " +
+          "If the answer is not supported by the provided counts, say so briefly. If the user asks for time-based changes and no time data is provided, say that only current totals are available. " +
+          "Reply in 1-2 short sentences as plain text.",
+      },
+      { role: "user", content: JSON.stringify({ question, counts }) },
+    ], env.OPENROUTER_API_KEY.trim(), request);
+    if (!response.ok) return fallback;
+    const data = await providerData(response), choice = data?.choices?.[0];
+    const answer = choice?.message?.content;
+    if (data?.error || choice?.finish_reason !== "stop" || typeof answer !== "string" || !answer.trim() || answer.length > 3000) return fallback;
+    return { text: answer.trim(), source: "OpenRouter · workspace data" };
+  } catch { return fallback; }
 }
 
 // The API key and request adapter stay inside the server. The dashboard receives safe display fields only.
