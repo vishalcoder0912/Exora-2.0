@@ -23,6 +23,7 @@ const warning = new Set([
   "At risk",
   "In progress",
   "Paused",
+  "Invited",
 ]);
 const critical = new Set([
   "Overdue",
@@ -33,6 +34,7 @@ const critical = new Set([
   "Lost",
   "Draft",
   "High",
+  "Disabled",
 ]);
 const info = new Set([
   "New",
