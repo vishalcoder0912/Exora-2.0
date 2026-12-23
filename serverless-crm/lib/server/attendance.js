@@ -3,6 +3,8 @@ import { check } from "../features.mjs";
 import { canManage, scope, dayKey, enumField, validDay, textField } from "../policy.mjs";
 import { oid } from "./db.js";
 import { refuse } from "./commands.js";
+import { randomBytes } from "node:crypto";
+import { digest } from "../crypto.mjs";
 
 export const attendanceStates = ["present", "absent", "leave", "unmarked"];
 const own = (user, day) => ({ ownerId: user.id, departmentId: user.departmentId, day });
@@ -129,4 +131,80 @@ export async function register(d, user, day) {
       };
     });
   return { rows, recent };
+}
+
+
+export async function createAttendanceQr(d, user, dayValue, now = new Date()) {
+  check(user, "attendance");
+  if (!canManage(user)) refuse("forbidden");
+  const day = validDay(dayValue || dayKey(now));
+  if (day !== dayKey(now)) refuse("date");
+  const departmentId = user.role === "admin" ? (user.departmentId || null) : user.departmentId;
+  if (!departmentId) refuse("forbidden");
+  const token = randomBytes(24).toString("hex"); // unique session id
+  const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
+  await d.collection("attendanceQr").insertOne({
+    _id: digest(token),
+    day,
+    departmentId,
+    createdBy: user.id,
+    expiresAt,
+    createdAt: now,
+  });
+  return { token, expiresAt, day, departmentId };
+}
+
+export async function scanAttendanceQr(d, user, token, now = new Date()) {
+  check(user, "attendance");
+  const raw = textField(token, 200);
+  if (!/^[a-f0-9]{48}$/.test(raw)) refuse("qr");
+  const rec = await d.collection("attendanceQr").findOne({ _id: digest(raw) });
+  if (!rec) refuse("qr");
+  if (rec.expiresAt <= now) refuse("expired");
+  const today = dayKey(now);
+  if (rec.day !== today) refuse("expired");
+  if (user.departmentId !== rec.departmentId) refuse("forbidden");
+
+  const filter = own(user, today);
+  const row = await d.collection("attendance").findOne(filter);
+  if (row?.status === "present" && row.checkIn) {
+    return { status: "already" };
+  }
+  if (row && row.status !== "unmarked") refuse("punch");
+  const version = row?.version || 0;
+  const history = { at: now, actorId: user.id, status: "present", note: "QR check-in" };
+  const records = d.collection("attendance");
+  if (version === 0) {
+    try {
+      await records.insertOne({
+        ...filter,
+        status: "present",
+        checkIn: now,
+        version: 1,
+        history: [history],
+      });
+    } catch (e) {
+      if (e.code === 11000) {
+        const again = await records.findOne(filter);
+        if (again?.status === "present" && again.checkIn) return { status: "already" };
+        refuse("stale");
+      }
+      throw e;
+    }
+  } else {
+    const result = await records.updateOne(
+      { ...filter, version },
+      {
+        $set: { status: "present", checkIn: now },
+        $inc: { version: 1 },
+        $push: { history: { $each: [history], $slice: -50 } },
+      },
+    );
+    if (result.modifiedCount !== 1) {
+      const again = await records.findOne(filter);
+      if (again?.status === "present" && again.checkIn) return { status: "already" };
+      refuse("stale");
+    }
+  }
+  return { status: "in" };
 }
