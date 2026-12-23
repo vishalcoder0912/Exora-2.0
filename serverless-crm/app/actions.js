@@ -1,4 +1,4 @@
-"use server";
+﻿"use server";
 import { securityEvent } from "../lib/server/security.js";
 import { listUrl, listOptions } from "../lib/listing.mjs";
 import { redirect } from "next/navigation";
@@ -54,8 +54,15 @@ async function change(user, path, handler, form) {
   }
   go(path, status);
 }
+function safeNext(value) {
+  const next = String(value || "");
+  // Only allow the attendance scan return path to avoid open redirects.
+  const m = next.match(/^\/attendance\/scan\?token=([a-f0-9]{48})$/);
+  return m ? next : "";
+}
 export async function login(form) {
   let user;
+  const next = safeNext(form.get("next"));
   try {
     const email = emailField(form.get("email")),
       password = passwordField(form.get("password"));
@@ -74,9 +81,9 @@ export async function login(form) {
     securityEvent("login.success", user);
   } catch {
     securityEvent("login.failed");
-    redirect("/login?notice=invalid");
+    redirect("/login?notice=invalid" + (next ? "&next=" + encodeURIComponent(next) : ""));
   }
-  redirect(user.needsPasswordChange ? "/password" : "/dashboard");
+  redirect(user.needsPasswordChange ? "/password" : (next || "/dashboard"));
 }
 export async function logout() {
   await destroySession();
@@ -163,7 +170,7 @@ export async function deactivateUser(form) {
         { $set: { active: false }, $inc: { authVersion: 1 } },
       );
     if (r.modifiedCount !== 1) throw new Error("Missing");
-    await d.collection("sessions").deleteMany({ userId: id });
+    await d.collection("sessions").deleteMany({ userId: user.id });
     await audit(d, user, "user.deactivated", id);
   });
 }
@@ -357,3 +364,5 @@ export async function generateSummary() {
   }
   go("/dashboard", notice);
 }
+
+
