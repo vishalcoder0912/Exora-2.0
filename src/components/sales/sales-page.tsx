@@ -11,6 +11,7 @@ import { CustomersTable } from "@/components/sales/customers-table";
 import { LeadDetailSheet } from "@/components/sales/lead-detail-sheet";
 import { LeadKanban, LEAD_STAGES } from "@/components/sales/lead-kanban";
 import { SalesOverview } from "@/components/sales/sales-overview";
+import { TasksWorkspace } from "@/components/tasks/tasks-workspace";
 import {
   DataTable,
   type DataTableColumn,
@@ -31,7 +32,7 @@ import {
 import { createId, useApp } from "@/store/app-store";
 import type { Lead, LeadStage, Task } from "@/types";
 
-type SalesTab = "overview" | "leads" | "pipeline" | "customers";
+type SalesTab = "overview" | "leads" | "pipeline" | "customers" | "tasks";
 
 export function SalesPage() {
   const { state, dispatch, hydrated } = useApp();
@@ -274,6 +275,9 @@ export function SalesPage() {
           <TabsTrigger value="customers" className="px-4 text-xs">
             Customers
           </TabsTrigger>
+          <TabsTrigger value="tasks" className="px-4 text-xs">
+            Tasks
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="mt-5">
@@ -332,6 +336,10 @@ export function SalesPage() {
 
         <TabsContent value="customers" className="mt-5">
           <CustomersTable customers={customers} />
+        </TabsContent>
+
+        <TabsContent value="tasks" className="mt-5">
+          <TasksWorkspace defaultDepartment="Sales" embedded />
         </TabsContent>
       </Tabs>
 
