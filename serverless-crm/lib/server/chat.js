@@ -1,6 +1,6 @@
 import "server-only";
 import { allowed, check } from "../features.mjs";
-import { scope, dayKey, textField } from "../policy.mjs";
+import { scope, dayKey, textField, LEAD_STATES, TASK_STATES } from "../policy.mjs";
 import { panelMetrics } from "./metrics.js";
 import { bounded } from "./panel-runtime.js";
 import { hiring, attendanceToday, workload } from "./insights.js";
@@ -10,11 +10,11 @@ import { securityEvent } from "./security.js";
 const topics = [
   [
     "tasks",
-    /\b(task[s]?|work|deadlines?|overdue|late|assignments?|unfinished|pending work|due|completed)\b/i,
+    /\b(task[s]?|work|deadlines?|overdue|late|assignments?|unfinished|pending work|due|completed|done|in progress|open|todo|to do)\b/i,
   ],
   [
     "leads",
-    /\b(sales|pipeline|leads?|converted|conversions?|customers?|call ?backs?|follow[- ]?ups?)\b/i,
+    /\b(sales?|sold|deals?|pipeline|leads?|converted|conversions?|customers?|call ?backs?|follow[- ]?ups?)\b/i,
   ],
   [
     "attendance",
@@ -23,6 +23,192 @@ const topics = [
   ["referrals", /\b(hr|referrals?|interviews?|recruit\w*|candidates?|hiring)\b/i],
   ["team", /\b(headcount|team|staff|members?|students?|employees?|managers?|people)\b/i],
 ];
+
+function norm(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9@.\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+async function findPerson(d, user, question) {
+  const q = norm(question);
+  const wantsSelf = /\b(my|me|i|mine|myself)\b/.test(q);
+  // Users without team access can only resolve themselves.
+  if (!allowed(user, "team") && user.role !== "admin") {
+    if (!wantsSelf) return null;
+    return { id: user.id, name: user.name, role: user.role };
+  }
+
+  const rows = await d
+    .collection("users")
+    .find(
+      { ...scope(user), active: true },
+      { projection: { name: 1, role: 1, email: 1 }, maxTimeMS: 1800 },
+    )
+    .sort({ name: 1 })
+    .limit(300)
+    .toArray();
+  if (!rows.length) return null;
+
+  if (wantsSelf) {
+    const me = rows.find((r) => String(r._id) === user.id);
+    if (me) return { id: String(me._id), name: me.name, role: me.role };
+  }
+
+  const emailMatch = q.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/);
+  if (emailMatch) {
+    const m = rows.find((r) => String(r.email || "").toLowerCase() === emailMatch[0]);
+    if (m) return { id: String(m._id), name: m.name, role: m.role };
+  }
+
+  let best = null;
+  for (const r of rows) {
+    const name = norm(r.name);
+    if (!name || name.length < 3) continue;
+    const parts = name.split(" ").filter((p) => p.length >= 3);
+    const full = q.includes(name);
+    const matchedParts = parts.filter((p) => new RegExp(`\\b${escapeRe(p)}\\b`).test(q));
+    if (full || matchedParts.length) {
+      const score = full ? name.length + 100 : Math.max(...matchedParts.map((p) => p.length), 0);
+      if (!best || score > best.score) best = { id: String(r._id), name: r.name, role: r.role, score };
+    }
+  }
+  return best ? { id: best.id, name: best.name, role: best.role } : null;
+}
+
+async function personAnswer(d, user, question, person) {
+  const q = String(question).toLowerCase();
+  const wants = (re) => re.test(q);
+  const asksSales = wants(/\b(sales?|sold|deals?|converted|conversions?)\b/);
+  const asksLeads = wants(/\b(leads?|pipeline|callbacks?|call ?backs?|interested|untouched|not interested|follow ?up)\b/);
+  const asksTasks = wants(/\b(tasks?|work|overdue|late|completed|done|in progress|open|todo|to do|assignments?|deadline|pending)\b/);
+  const asksAnythingSpecific = asksSales || asksLeads || asksTasks;
+  const lines = [];
+  const who = person.name;
+
+  if ((asksSales || asksLeads) && allowed(user, "leads")) {
+    const rows = await d
+      .collection("leads")
+      .aggregate(
+        [{ $match: { ...scope(user), ownerId: person.id } }, { $group: { _id: "$status", count: { $sum: 1 } } }],
+        { maxTimeMS: 1800 },
+      )
+      .toArray();
+    const c = Object.fromEntries(LEAD_STATES.map((k) => [k, rows.find((r) => r._id === k)?.count ?? 0]));
+    const total = LEAD_STATES.reduce((n, k) => n + c[k], 0);
+    if (asksSales && !asksLeads) {
+      lines.push(`${who}: ${c.converted} converted sale${c.converted === 1 ? "" : "s"} (converted leads). Total leads assigned: ${total}.`);
+      const extra = [];
+      if (c.interested) extra.push(`${c.interested} interested`);
+      if (c.callback) extra.push(`${c.callback} callback`);
+      if (c.untouched) extra.push(`${c.untouched} untouched`);
+      if (c.not_interested) extra.push(`${c.not_interested} not interested`);
+      if (extra.length) lines.push(`Other lead statuses: ${extra.join(", ")}.`);
+    } else if (wants(/\bconverted|conversion|sold|sales?\b/)) {
+      lines.push(`${who}: ${c.converted} converted lead${c.converted === 1 ? "" : "s"} out of ${total} total lead${total === 1 ? "" : "s"}.`);
+    } else if (wants(/\bcallback|call back|follow ?up\b/)) {
+      lines.push(`${who}: ${c.callback} lead${c.callback === 1 ? "" : "s"} waiting for callback (total ${total}).`);
+    } else if (wants(/\buntouched|new\b/)) {
+      lines.push(`${who}: ${c.untouched} untouched/new lead${c.untouched === 1 ? "" : "s"} (total ${total}).`);
+    } else if (wants(/\binterested\b/)) {
+      lines.push(`${who}: ${c.interested} interested lead${c.interested === 1 ? "" : "s"} (total ${total}).`);
+    } else if (wants(/\bnot interested|lost\b/)) {
+      lines.push(`${who}: ${c.not_interested} not-interested lead${c.not_interested === 1 ? "" : "s"} (total ${total}).`);
+    } else {
+      lines.push(`${who} leads: ${total} total (${c.untouched} untouched, ${c.callback} callback, ${c.interested} interested, ${c.not_interested} not interested, ${c.converted} converted).`);
+    }
+  } else if ((asksSales || asksLeads) && !allowed(user, "leads")) {
+    lines.push("Leads/sales data is not available for this account.");
+  }
+
+  if (asksTasks && allowed(user, "tasks")) {
+    const today = dayKey();
+    const rows = await d
+      .collection("tasks")
+      .aggregate(
+        [
+          { $match: { ...scope(user), ownerId: person.id } },
+          {
+            $group: {
+              _id: "$status",
+              count: { $sum: 1 },
+              overdue: {
+                $sum: {
+                  $cond: [
+                    { $and: [{ $ne: ["$status", "completed"] }, { $lt: ["$dueDate", today] }] },
+                    1,
+                    0,
+                  ],
+                },
+              },
+            },
+          },
+        ],
+        { maxTimeMS: 1800 },
+      )
+      .toArray();
+    const c = Object.fromEntries(TASK_STATES.map((k) => [k, rows.find((r) => r._id === k)?.count ?? 0]));
+    const overdue = rows.reduce((n, r) => n + (r.overdue || 0), 0);
+    const total = TASK_STATES.reduce((n, k) => n + c[k], 0);
+    if (wants(/\boverdue|late|past due\b/)) lines.push(`${who}: ${overdue} overdue task${overdue === 1 ? "" : "s"} (open ${c.open}, in progress ${c.in_progress}, completed ${c.completed}).`);
+    else if (wants(/\bcompleted|done\b/)) lines.push(`${who}: ${c.completed} completed task${c.completed === 1 ? "" : "s"} out of ${total} total.`);
+    else if (wants(/\bin progress\b/)) lines.push(`${who}: ${c.in_progress} task${c.in_progress === 1 ? "" : "s"} in progress (total ${total}).`);
+    else if (wants(/\bopen|to do|todo|pending\b/)) lines.push(`${who}: ${c.open} open task${c.open === 1 ? "" : "s"} (total ${total}, overdue ${overdue}).`);
+    else lines.push(`${who} tasks: ${total} total (${c.open} open, ${c.in_progress} in progress, ${c.completed} completed, ${overdue} overdue).`);
+  } else if (asksTasks && !allowed(user, "tasks")) {
+    lines.push("Task data is not available for this account.");
+  }
+
+  if (!asksAnythingSpecific) {
+    const parts = [];
+    if (allowed(user, "leads")) {
+      const rows = await d
+        .collection("leads")
+        .aggregate(
+          [{ $match: { ...scope(user), ownerId: person.id } }, { $group: { _id: "$status", count: { $sum: 1 } } }],
+          { maxTimeMS: 1800 },
+        )
+        .toArray();
+      const c = Object.fromEntries(LEAD_STATES.map((k) => [k, rows.find((r) => r._id === k)?.count ?? 0]));
+      const total = LEAD_STATES.reduce((n, k) => n + c[k], 0);
+      parts.push(`Leads: ${total} total, ${c.converted} converted, ${c.callback} callback, ${c.interested} interested, ${c.untouched} untouched, ${c.not_interested} not interested.`);
+    }
+    if (allowed(user, "tasks")) {
+      const today = dayKey();
+      const rows = await d
+        .collection("tasks")
+        .aggregate(
+          [
+            { $match: { ...scope(user), ownerId: person.id } },
+            {
+              $group: {
+                _id: "$status",
+                count: { $sum: 1 },
+                overdue: { $sum: { $cond: [{ $and: [{ $ne: ["$status", "completed"] }, { $lt: ["$dueDate", today] }] }, 1, 0] } },
+              },
+            },
+          ],
+          { maxTimeMS: 1800 },
+        )
+        .toArray();
+      const c = Object.fromEntries(TASK_STATES.map((k) => [k, rows.find((r) => r._id === k)?.count ?? 0]));
+      const overdue = rows.reduce((n, r) => n + (r.overdue || 0), 0);
+      const total = TASK_STATES.reduce((n, k) => n + c[k], 0);
+      parts.push(`Tasks: ${total} total, ${c.open} open, ${c.in_progress} in progress, ${c.completed} completed, ${overdue} overdue.`);
+    }
+    if (parts.length) lines.push(`${who} (${person.role}):\n` + parts.join("\n"));
+    else lines.push(`No enabled lead/task data is available for ${who}.`);
+  }
+
+  return lines.join("\n");
+}
+
 export function questionPlan(user, input) {
   check(user, "chat");
   const q = textField(input, 320);
@@ -198,10 +384,38 @@ export async function answerQuestion({ d, user, input, rateLimit, env, request }
     stats = {},
     links = [];
   const local = { source: "CRM · " + date + " IST", links };
+
+  // Person-specific question: answer from exact DB counts.
+  try {
+    const person = await findPerson(d, user, input);
+    const asksPersonMetric =
+      /\b(sales?|sold|deals?|converted|conversions?|leads?|tasks?|overdue|late|completed|done|in progress|open|callback|interested|untouched|not interested|performance|how many|count|total|did|does|has|have)\b/i.test(
+        String(input),
+      );
+    const pronoun = /\b(he|she|they|him|her|them|his|her|their)\b/i.test(norm(input));
+    if (person && (asksPersonMetric || /\b(show|summary|report|status)\b/i.test(String(input)))) {
+      const text = await personAnswer(d, user, input, person);
+      const personLinks = [];
+      if (allowed(user, "leads")) personLinks.push({ href: "/leads", label: "Leads" });
+      if (allowed(user, "tasks")) personLinks.push({ href: "/tasks", label: "Tasks" });
+      return { source: local.source, links: personLinks, text };
+    }
+    if (!person && pronoun && asksPersonMetric) {
+      return {
+        ...local,
+        text:
+          "Please specify the person's name (or email) so I can give the exact count. For example: \"How many sales did Rahul make?\"",
+      };
+    }
+  } catch {
+    securityEvent("chat.person_lookup_failed", user);
+    // fall through to general answer
+  }
+
   if (!plan.enabled.length)
     return {
       ...local,
-      text: "Ask for a current summary, an enabled dashboard metric or recommended priorities. I can only read data available to your account.",
+      text: "Ask for a current summary, an enabled dashboard metric, or a person-specific question like \"How many sales did Priya make?\". I can only read data available to your account.",
     };
   const keys = [
     ...plan.enabled,
