@@ -41,6 +41,7 @@ import {
   formatNumber,
   initials,
 } from "@/lib/format";
+import { TasksWorkspace } from "@/components/tasks/tasks-workspace";
 import { useApp } from "@/store/app-store";
 import type { Campaign } from "@/types";
 
@@ -357,6 +358,12 @@ export function MarketingWorkspace() {
           >
             Analytics
           </TabsTrigger>
+          <TabsTrigger
+            value="tasks"
+            className="rounded-none border-b-2 border-transparent px-3 py-2 text-xs data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none"
+          >
+            Tasks
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="mt-4 space-y-4">
@@ -597,6 +604,10 @@ export function MarketingWorkspace() {
               </div>
             </div>
           </SectionCard>
+        </TabsContent>
+
+        <TabsContent value="tasks" className="mt-4">
+          <TasksWorkspace defaultDepartment="Marketing" embedded />
         </TabsContent>
       </Tabs>
 
