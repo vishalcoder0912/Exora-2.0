@@ -9,7 +9,7 @@ import { validId, versionField, validDay } from "../lib/policy.mjs";
 import { CommandError, parseCommand, refuse } from "../lib/server/commands.js";
 import { consume, prepare } from "../lib/server/workflows.js";
 import { replyToReferral } from "../lib/server/referrals.js";
-import { markDay, punch } from "../lib/server/attendance.js";
+import { markDay, punch, scanAttendanceQr, createAttendanceQr } from "../lib/server/attendance.js";
 
 async function run(fallback, work) {
   const user = await requireUser();
@@ -133,5 +133,26 @@ export async function recordAbsence(form) {
     });
     revalidatePath("/attendance");
     return "/attendance?notice=saved&day=" + day;
+  });
+}
+
+
+export async function makeAttendanceQr(form) {
+  await run("/attendance", async (d, user) => {
+    check(user, "attendance");
+    const day = validDay(form.get("day"));
+    const { token, expiresAt } = await createAttendanceQr(d, user, day);
+    revalidatePath("/attendance");
+    return "/attendance?notice=qr_ready&day=" + day + "&qr=" + token + "&qrExp=" + encodeURIComponent(expiresAt.toISOString());
+  });
+}
+
+export async function scanQrAttendance(form) {
+  await run("/attendance", async (d, user) => {
+    check(user, "attendance");
+    const token = String(form.get("token") || "");
+    const result = await scanAttendanceQr(d, user, token);
+    revalidatePath("/attendance");
+    return "/attendance?notice=" + (result.status === "already" ? "already_in" : "present");
   });
 }
