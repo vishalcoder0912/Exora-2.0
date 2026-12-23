@@ -1,8 +1,10 @@
+﻿import QRCode from "qrcode";
+import { headers } from "next/headers";
 import { requireFeature } from "../../lib/server/auth.js";
 import { db } from "../../lib/server/db.js";
 import { canManage, validDay, dayKey } from "../../lib/policy.mjs";
 import { register, attendanceStates } from "../../lib/server/attendance.js";
-import { clock, recordAbsence } from "../operations.js";
+import { clock, recordAbsence, makeAttendanceQr } from "../operations.js";
 import { displayDay, Shell, Header, Notice, Input, Select, State } from "../ui.js";
 export const dynamic = "force-dynamic";
 
@@ -44,6 +46,17 @@ export default async function Attendance({ searchParams }) {
   const mine = rows.find((r) => r.id === user.id),
     row = mine?.record;
   const kind = mine?.status === "unmarked" ? "in" : row?.checkIn && !row.checkOut ? "out" : null;
+  const qrToken = typeof q.qr === "string" && /^[a-f0-9]{48}$/.test(q.qr) ? q.qr : "";
+  const qrExp = typeof q.qrExp === "string" ? q.qrExp : "";
+  const h = await headers();
+  const proto = h.get("x-forwarded-proto") || "http";
+  const host = h.get("x-forwarded-host") || h.get("host") || "localhost:3000";
+  const origin = proto + "://" + host;
+  const qrPath = qrToken ? `/attendance/scan?token=${qrToken}` : "";
+  const qrUrl = qrPath ? origin + qrPath : "";
+  const qrDataUrl = qrUrl ? await QRCode.toDataURL(qrUrl, { margin: 1, width: 260 }) : "";
+  const canMakeQr = manager && user.role !== "admin" && !!user.departmentId && day === today;
+
   return (
     <Shell user={user} active="attendance">
       <Header
@@ -86,6 +99,35 @@ export default async function Attendance({ searchParams }) {
           )}
         </form>
       </section>
+
+      {canMakeQr && (
+        <section className="panel">
+          <h2>QR check-in (today)</h2>
+          <small>
+            Show this QR to your department. Staff sign in on their phone and scan it to mark themselves present.
+            Each QR is a unique session and expires in 5 minutes.
+          </small>
+          <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap", marginTop: 12 }}>
+            <form action={makeAttendanceQr}>
+              <input type="hidden" name="day" value={today} />
+              <button type="submit">Generate QR session</button>
+            </form>
+            {qrDataUrl ? (
+              <div>
+                <img src={qrDataUrl} alt="Attendance QR code" width={260} height={260} style={{ border: "1px solid #e5e7eb", borderRadius: 8, background: "#fff" }} />
+                <p style={{ marginTop: 8, wordBreak: "break-all" }}>
+                  <small>Session ID: <code>{qrToken}</code></small>
+                </p>
+                {qrExp ? <p><small>Expires: {new Date(qrExp).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit" })} IST</small></p> : null}
+                <p><small>Scan link: <code style={{fontSize:11}}>{qrUrl}</code></small></p>
+              </div>
+            ) : (
+              <small>No active QR shown. Generate one for today.</small>
+            )}
+          </div>
+        </section>
+      )}
+
       {manager && (
         <div className="stat-grid">
           {attendanceStates.map((s) => (
@@ -114,7 +156,7 @@ export default async function Attendance({ searchParams }) {
         {manager && (
           <small>
             Active members only. Leave unrecorded days unmarked until verified. Check-ins and
-            check-outs cannot be overwritten.
+            check-outs cannot be overwritten. QR check-ins mark the person present with the server time.
           </small>
         )}
         <table className="register">
