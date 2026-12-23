@@ -29,6 +29,7 @@ import type {
   SettingsState,
   Task,
   TaskStatus,
+  TeamMember,
   Transaction,
 } from "@/types";
 
@@ -39,6 +40,7 @@ export interface AppState {
   conversations: Conversation[];
   notifications: AppNotification[];
   settings: SettingsState;
+  teamMembers: TeamMember[];
 }
 
 export type AppAction =
@@ -58,6 +60,9 @@ export type AppAction =
   | { type: "UPDATE_TASK_STATUS"; id: string; status: TaskStatus }
   | { type: "ADD_CAMPAIGN"; payload: Campaign }
   | { type: "ADD_AUDIT_EVENT"; payload: AuditEvent }
+  | { type: "ADD_TEAM_MEMBER"; payload: TeamMember }
+  | { type: "UPDATE_TEAM_MEMBER"; id: string; payload: Partial<TeamMember> }
+  | { type: "REMOVE_TEAM_MEMBER"; id: string }
   | { type: "NEW_CONVERSATION"; payload: Conversation }
   | { type: "RENAME_CONVERSATION"; id: string; title: string }
   | { type: "DELETE_CONVERSATION"; id: string }
@@ -122,6 +127,39 @@ const initialNotifications: AppNotification[] = [
   },
 ];
 
+const initialTeamMembers: TeamMember[] = [
+  {
+    id: "USR-1",
+    name: "Alex Morgan",
+    email: "alex.morgan@aethertech.in",
+    password: "admin123",
+    access: "Admin",
+    department: "All Departments",
+    status: "Active",
+    createdAt: `${TODAY}T08:00:00.000Z`,
+  },
+  {
+    id: "USR-2",
+    name: "Priya Sharma",
+    email: "priya.sharma@aethertech.in",
+    password: "hrlead123",
+    access: "Manager",
+    department: "Human Resources",
+    status: "Active",
+    createdAt: `${TODAY}T08:05:00.000Z`,
+  },
+  {
+    id: "USR-3",
+    name: "Rahul Menon",
+    email: "rahul.menon@aethertech.in",
+    password: "sales123",
+    access: "Member",
+    department: "Sales",
+    status: "Invited",
+    createdAt: `${TODAY}T08:10:00.000Z`,
+  },
+];
+
 function exampleConversations(): Conversation[] {
   const examples = [
     [
@@ -180,13 +218,27 @@ function createInitialState(): AppState {
     conversations: exampleConversations(),
     notifications: structuredClone(initialNotifications),
     settings: { ...defaultSettings },
+    teamMembers: structuredClone(initialTeamMembers),
+  };
+}
+
+function normalizeState(payload: AppState): AppState {
+  const defaults = createInitialState();
+  return {
+    ...defaults,
+    ...payload,
+    data: payload.data ?? defaults.data,
+    conversations: payload.conversations ?? defaults.conversations,
+    notifications: payload.notifications ?? defaults.notifications,
+    settings: { ...defaults.settings, ...(payload.settings ?? {}) },
+    teamMembers: payload.teamMembers ?? defaults.teamMembers,
   };
 }
 
 function reducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case "HYDRATE":
-      return action.payload;
+      return normalizeState(action.payload);
     case "RESET_DEMO":
       return createInitialState();
     case "UPDATE_SETTINGS":
@@ -271,6 +323,20 @@ function reducer(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         data: { ...state.data, auditEvents: [action.payload, ...state.data.auditEvents] },
+      };
+    case "ADD_TEAM_MEMBER":
+      return { ...state, teamMembers: [action.payload, ...state.teamMembers] };
+    case "UPDATE_TEAM_MEMBER":
+      return {
+        ...state,
+        teamMembers: state.teamMembers.map((member) =>
+          member.id === action.id ? { ...member, ...action.payload } : member,
+        ),
+      };
+    case "REMOVE_TEAM_MEMBER":
+      return {
+        ...state,
+        teamMembers: state.teamMembers.filter((member) => member.id !== action.id),
       };
     case "NEW_CONVERSATION":
       return { ...state, conversations: [action.payload, ...state.conversations] };
