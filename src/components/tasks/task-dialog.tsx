@@ -44,6 +44,7 @@ interface TaskDialogProps {
   projects: Project[];
   employees: Employee[];
   onSave: (task: Task, isEdit: boolean) => void;
+  defaultDepartment?: Department;
 }
 
 function nextDate(today: string, days: number): string {
@@ -60,6 +61,7 @@ export function TaskDialog({
   projects,
   employees,
   onSave,
+  defaultDepartment,
 }: TaskDialogProps) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -68,22 +70,31 @@ export function TaskDialog({
   const [priority, setPriority] = useState<TaskPriority>("Medium");
   const [status, setStatus] = useState<TaskStatus>("Open");
   const [dueDate, setDueDate] = useState(today);
-  const [department, setDepartment] = useState<Department>("Operations");
+  const [department, setDepartment] = useState<Department>(defaultDepartment ?? "Operations");
 
   const isEdit = Boolean(task);
+  const departmentEmployees = employees.filter((employee) => employee.department === department);
+  const assigneeOptions = departmentEmployees.length ? departmentEmployees : employees;
 
   useEffect(() => {
     if (!open) return;
     const project = projects.find((item) => item.id === task?.projectId) ?? projects[0];
+    const nextDepartment = task?.department ?? defaultDepartment ?? project?.department ?? "Operations";
+    const deptEmployees = employees.filter((employee) => employee.department === nextDepartment);
+    const options = deptEmployees.length ? deptEmployees : employees;
+    const nextAssignee =
+      task?.assignee && options.some((e) => e.name === task.assignee)
+        ? task.assignee
+        : options[0]?.name ?? "Alex Morgan";
     setTitle(task?.title ?? "");
     setDescription(task?.description ?? "");
     setProjectId(project?.id ?? "");
-    setAssignee(task?.assignee ?? employees[0]?.name ?? "Alex Morgan");
+    setAssignee(nextAssignee);
     setPriority(task?.priority ?? "Medium");
     setStatus(task?.status ?? "Open");
     setDueDate(task?.dueDate ?? nextDate(today, 3));
-    setDepartment(task?.department ?? project?.department ?? "Operations");
-  }, [open, task, projects, employees, today]);
+    setDepartment(nextDepartment);
+  }, [open, task, projects, employees, today, defaultDepartment]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -165,12 +176,16 @@ export function TaskDialog({
             </div>
             <div className="space-y-2">
               <Label>Assignee</Label>
-              <Select value={assignee} onValueChange={setAssignee}>
+              <Select value={assignee} onValueChange={(value) => {
+                  setAssignee(value);
+                  const selectedEmployee = employees.find((employee) => employee.name === value);
+                  if (selectedEmployee) setDepartment(selectedEmployee.department);
+                }}>
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Select assignee" />
                 </SelectTrigger>
                 <SelectContent>
-                  {[...new Set([...employees.map((item) => item.name), "Alex Morgan"])].map(
+                  {[...new Set([...assigneeOptions.map((item) => item.name), ...(assignee ? [assignee] : [])])].map(
                     (name) => (
                       <SelectItem key={name} value={name}>
                         {name}
@@ -179,6 +194,7 @@ export function TaskDialog({
                   )}
                 </SelectContent>
               </Select>
+              <p className="text-[11px] text-muted-foreground">Showing {department} team members.</p>
             </div>
             <div className="space-y-2">
               <Label>Priority</Label>
@@ -227,7 +243,14 @@ export function TaskDialog({
               <Label>Department</Label>
               <Select
                 value={department}
-                onValueChange={(value) => setDepartment(value as Department)}
+                onValueChange={(value) => {
+                  const nextDepartment = value as Department;
+                  setDepartment(nextDepartment);
+                  const nextOptions = employees.filter((employee) => employee.department === nextDepartment);
+                  if (nextOptions.length && !nextOptions.some((employee) => employee.name === assignee)) {
+                    setAssignee(nextOptions[0]?.name ?? assignee);
+                  }
+                }}
               >
                 <SelectTrigger className="w-full">
                   <SelectValue />
