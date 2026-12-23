@@ -323,6 +323,20 @@ export interface AppNotification {
   href: string;
 }
 
+export type TeamMemberAccess = "Admin" | "Manager" | "Member";
+export type TeamMemberStatus = "Active" | "Invited" | "Disabled";
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  email: string;
+  password: string;
+  access: TeamMemberAccess;
+  department: Department | "All Departments";
+  status: TeamMemberStatus;
+  createdAt: string;
+}
+
 export interface SettingsState {
   companyName: string;
   companyEmail: string;
