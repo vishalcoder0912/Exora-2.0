@@ -70,17 +70,20 @@ export function TaskDialog({
   const [department, setDepartment] = useState<Department>(initialDepartment);
   const [description, setDescription] = useState("");
 
+  const assigneeOptions = employees.filter((employee) => employee.department === department);
+
   useEffect(() => {
     if (!open) return;
+    const deptEmployees = employees.filter((employee) => employee.department === initialDepartment);
     setTitle("");
     setProjectId(initialProjectId);
-    setAssignee(defaultAssignee);
+    setAssignee(deptEmployees[0]?.name ?? defaultAssignee);
     setPriority("Medium");
     setStatus("Open");
     setDueDate(today);
     setDepartment(initialDepartment);
     setDescription("");
-  }, [open, initialProjectId, initialDepartment, defaultAssignee, today]);
+  }, [open, initialProjectId, initialDepartment, defaultAssignee, today, employees]);
 
   function submit() {
     const trimmedTitle = title.trim();
@@ -122,7 +125,7 @@ export function TaskDialog({
         metadata: { requestedAction: "Create task", result: `Assigned to ${task.assignee}` },
       },
     });
-    toast.success("Task created", { description: `${task.title} assigned to ${task.assignee}.` });
+    toast.success("Task created", { description: `${task.title} assigned to ${task.assignee} (${department}).` });
     onOpenChange(false);
     onCreated?.(task);
   }
@@ -170,21 +173,23 @@ export function TaskDialog({
             </Select>
           </Field>
           <Field label="Assigned to">
-            <Select value={assignee} onValueChange={setAssignee}>
+            <Select value={assignee} onValueChange={(value) => {
+                setAssignee(value);
+                const selectedEmployee = employees.find((employee) => employee.name === value);
+                if (selectedEmployee) setDepartment(selectedEmployee.department);
+              }}>
               <SelectTrigger className="h-8 text-xs">
-                <SelectValue />
+                <SelectValue placeholder="Select assignee" />
               </SelectTrigger>
               <SelectContent>
-                {(employees.length > 0
-                  ? employees.map((employee) => employee.name)
-                  : ["Alex Morgan"]
-                ).map((member) => (
-                  <SelectItem key={member} value={member} className="text-xs">
-                    {member}
+                {(assigneeOptions.length > 0 ? assigneeOptions : employees).map((employee) => (
+                  <SelectItem key={employee.id} value={employee.name} className="text-xs">
+                    {employee.name} · {employee.role}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            <p className="text-[10px] text-muted-foreground">Filtered to {department}.</p>
           </Field>
           <Field label="Priority">
             <Select value={priority} onValueChange={(value) => setPriority(value as TaskPriority)}>
@@ -217,7 +222,14 @@ export function TaskDialog({
           <Field label="Department">
             <Select
               value={department}
-              onValueChange={(value) => setDepartment(value as Department)}
+              onValueChange={(value) => {
+                const nextDepartment = value as Department;
+                setDepartment(nextDepartment);
+                const nextOptions = employees.filter((employee) => employee.department === nextDepartment);
+                if (nextOptions.length && !nextOptions.some((employee) => employee.name === assignee)) {
+                  setAssignee(nextOptions[0]?.name ?? assignee);
+                }
+              }}
             >
               <SelectTrigger className="h-8 text-xs">
                 <SelectValue />
