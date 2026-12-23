@@ -43,7 +43,10 @@ const DEPARTMENTS: Department[] = [
 
 type TaskTab = "all" | "today" | "upcoming" | "overdue" | "completed";
 
-export function TasksWorkspace() {
+export function TasksWorkspace({
+  defaultDepartment,
+  embedded = false,
+}: { defaultDepartment?: Department; embedded?: boolean } = {}) {
   const { state, dispatch } = useApp();
   const searchParams = useSearchParams();
   const openId = searchParams.get("open");
@@ -88,10 +91,10 @@ export function TasksWorkspace() {
     return () => window.removeEventListener("nexus-reset-demo", clearLocalEdits);
   }, []);
 
-  const tasks = useMemo(
-    () => state.data.tasks.map((task) => ({ ...task, ...(edits[task.id] ?? {}) })),
-    [state.data.tasks, edits],
-  );
+  const tasks = useMemo(() => {
+    const merged = state.data.tasks.map((task) => ({ ...task, ...(edits[task.id] ?? {}) }));
+    return defaultDepartment ? merged.filter((task) => task.department === defaultDepartment) : merged;
+  }, [state.data.tasks, edits, defaultDepartment]);
 
   const counts = useMemo(
     () => ({
@@ -317,11 +320,16 @@ export function TasksWorkspace() {
     { value: "completed", label: "Completed", count: counts.completed },
   ];
 
-  return (
-    <main className="mx-auto w-full max-w-[1600px] space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+  const departmentLabel = defaultDepartment ? `${defaultDepartment} tasks` : "My tasks";
+  const subtitle = defaultDepartment
+    ? `Tasks assigned to the ${defaultDepartment.toLowerCase()} department.`
+    : "Track priorities, deadlines, and delivery across every department.";
+
+  const content = (
+    <>
       <PageHeader
-        title="My tasks"
-        subtitle="Track priorities, deadlines, and delivery across every department."
+        title={departmentLabel}
+        subtitle={subtitle}
         badge={`${counts.today} due today`}
         actions={
           <Button size="sm" onClick={openCreate}>
@@ -413,6 +421,7 @@ export function TasksWorkspace() {
         projects={state.data.projects}
         employees={state.data.employees}
         onSave={handleSave}
+        defaultDepartment={defaultDepartment}
       />
 
       <DetailSheet
@@ -502,6 +511,9 @@ export function TasksWorkspace() {
           </div>
         )}
       </DetailSheet>
-    </main>
+    </>
   );
+
+  if (embedded) return <div className="space-y-6">{content}</div>;
+  return <main className="mx-auto w-full max-w-[1600px] space-y-6 px-4 py-6 sm:px-6 lg:px-8">{content}</main>;
 }
