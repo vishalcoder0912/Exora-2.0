@@ -25,7 +25,7 @@ test("eleven strict schemas, hashed session keys and bounded history", async () 
     listCollections: () => ({ toArray: async () => [] }),
     createCollection: async (name, settings) => added.push({ name, ...settings }),
   });
-  assert.equal(added.length, 11);
+  assert.equal(added.length, 12);
   for (const row of added) {
     assert.equal(row.validationLevel, "strict");
     assert.equal(row.validationAction, "error");
