@@ -163,6 +163,10 @@ export function Notice({ notice }) {
     outdated:
       "These settings changed in another session. Review the current selection and save again.",
     in: "Checked in. Your start time is recorded.",
+    present: "Attendance marked present.",
+    already_in: "You are already marked present for today.",
+    qr_ready: "QR session created. Show it to your team to scan.",
+    qr: "This QR code is invalid. Ask for a new one.",
     out: "Checked out. Your finish time is recorded.",
     assign: "Task assigned. It’s in the recipient’s Tasks list.",
     transfer: "Task reassigned. The deadline and progress are unchanged.",
