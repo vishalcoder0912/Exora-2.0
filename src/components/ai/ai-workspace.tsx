@@ -288,19 +288,22 @@ export function AiWorkspace() {
       if (!settings.requireApproval) setActionStatus(action.id, "approved");
 
       if (action.type === "task") {
-        const created: Task[] = action.payload.tasks.map((item, index) => ({
-          id: createId("TSK"),
-          title: item.title,
-          projectId: "AI-FOLLOWUP",
-          projectName: "AI-generated follow-up",
-          assignee: item.assignee,
-          priority: item.priority,
-          status: "Open",
-          dueDate: item.dueDate,
-          department: "Operations",
-          description:
-            `Created by NEXUS Intelligence from an AI recommendation. ${index > 0 ? "" : ""}`.trim(),
-        }));
+        const created: Task[] = action.payload.tasks.map((item, index) => {
+          const assignee = data.employees.find((employee) => employee.name === item.assignee);
+          return {
+            id: createId("TSK"),
+            title: item.title,
+            projectId: "AI-FOLLOWUP",
+            projectName: "AI-generated follow-up",
+            assignee: item.assignee,
+            priority: item.priority,
+            status: "Open",
+            dueDate: item.dueDate,
+            department: assignee?.department ?? "Operations",
+            description:
+              `Created by NEXUS Intelligence from an AI recommendation. ${index > 0 ? "" : ""}`.trim(),
+          };
+        });
         created.forEach((task) => dispatch({ type: "ADD_TASK", payload: task }));
 
         const audit: AuditEvent = {
