@@ -1,4 +1,4 @@
-import { loadLocalEnv } from "../lib/load-env.mjs";
+﻿import { loadLocalEnv } from "../lib/load-env.mjs";
 loadLocalEnv();
 import { openDatabaseClient, databaseName } from "../lib/database.mjs";
 import { installSchemas } from "./schema.mjs";
@@ -21,6 +21,8 @@ try {
     d.collection("commandDrafts").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     d.collection("attendance").createIndex({ ownerId: 1, day: -1 }, { unique: true }),
     d.collection("attendance").createIndex({ day: 1, departmentId: 1 }),
+    d.collection("attendanceQr").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    d.collection("attendanceQr").createIndex({ departmentId: 1, day: 1 }),
     d.collection("referrals").createIndex({ senderId: 1, departmentId: 1, updatedAt: -1 }),
     d.collection("referrals").createIndex({ hrDepartmentId: 1, updatedAt: -1 }),
     d
@@ -81,3 +83,4 @@ try {
 } finally {
   await client.close();
 }
+
