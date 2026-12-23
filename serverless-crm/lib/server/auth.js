@@ -1,5 +1,4 @@
 import "server-only";
-import { allowed, profile } from "../features.mjs";
 import { securityEvent } from "./security.js";
 import { ROLES } from "../policy.mjs";
 import { cookies, headers } from "next/headers";
@@ -45,13 +44,6 @@ export async function userFromSession() {
     !/^[a-f0-9]{24}$/.test(doc.departmentId)
   )
     return null;
-  if (
-    !doc ||
-    !ROLES.includes(doc.role) ||
-    typeof doc.departmentId !== "string" ||
-    !/^[a-f0-9]{24}$/.test(doc.departmentId)
-  )
-    return null;
   if (now.getTime() - session.lastSeenAt.getTime() > 5 * 60000)
     await d.collection("sessions").updateOne({ _id: session._id, lastSeenAt: session.lastSeenAt }, { $set: { lastSeenAt: now } });
   const user = safeUser(doc);
@@ -87,18 +79,6 @@ export async function requireFeature(feature) {
     securityEvent("route.denied", user);
     redirect("/dashboard?notice=feature_denied");
   }
-  return user;
-}
-}
-export async function requireUser(step) {
-  const user = await userFromSession();
-  if (!user) redirect("/login");
-  if (user.needsPasswordChange && step !== "password") redirect("/password");
-  return user;
-}
-export async function requireFeature(feature) {
-  const user = await requireUser();
-  if (!hasFeature(user, feature)) redirect("/dashboard?notice=feature_denied");
   return user;
 }
 export async function panelUser(feature) {
