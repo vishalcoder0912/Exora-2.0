@@ -1,4 +1,7 @@
 import "server-only";
+import { allowed, profile } from "../features.mjs";
+import { securityEvent } from "./security.js";
+import { ROLES } from "../policy.mjs";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db, oid, safeUser } from "./db.js";
@@ -21,25 +24,30 @@ export async function userFromSession() {
       .collection("sessions")
       .findOne({ _id: digest(token), expiresAt: { $gt: now }, lastSeenAt: { $gt: new Date(now.getTime() - idle) } });
   if (!session) return null;
-  const doc = await d
-    .collection("users")
-    .findOne(
-      { _id: oid(session.userId), active: true, authVersion: session.authVersion },
-      {
-        projection: {
-          name: 1,
-          email: 1,
-          departmentId: 1,
-          role: 1,
-          active: 1,
-          needsPasswordChange: 1,
-          authVersion: 1,
-        },
+  const doc = await d.collection("users").findOne(
+    { _id: oid(session.userId), active: true, authVersion: session.authVersion },
+    {
+      projection: {
+        name: 1,
+        email: 1,
+        departmentId: 1,
+        role: 1,
+        active: 1,
+        needsPasswordChange: 1,
+        authVersion: 1,
       },
-    );
+    },
+  );
   if (
     !doc ||
-    !["admin", "manager", "employee"].includes(doc.role) ||
+    !ROLES.includes(doc.role) ||
+    typeof doc.departmentId !== "string" ||
+    !/^[a-f0-9]{24}$/.test(doc.departmentId)
+  )
+    return null;
+  if (
+    !doc ||
+    !ROLES.includes(doc.role) ||
     typeof doc.departmentId !== "string" ||
     !/^[a-f0-9]{24}$/.test(doc.departmentId)
   )
@@ -47,9 +55,40 @@ export async function userFromSession() {
   if (now.getTime() - session.lastSeenAt.getTime() > 5 * 60000)
     await d.collection("sessions").updateOne({ _id: session._id, lastSeenAt: session.lastSeenAt }, { $set: { lastSeenAt: now } });
   const user = safeUser(doc);
-  const department = await d.collection("departments").findOne({ _id: oid(user.departmentId) }, { projection: { name: 1, key: 1, features: 1 } });
+  if (user.role === "admin") {
+    return { ...user, departmentName: "All departments", departmentKey: "admin", features: resolveFeatures(user.role, "admin") };
+  }
+  const department = await d.collection("departments").findOne(
+    { _id: oid(user.departmentId) },
+    { projection: { name: 1, key: 1, features: 1 }, maxTimeMS: 1600 },
+  );
   if (!department) return null;
-  return { ...user, departmentName: department.name, departmentKey: department.key, features: resolveFeatures(user.role, department.key, department.features?.[user.role]) };
+  try {
+    return {
+      ...user,
+      departmentName: department.name,
+      departmentKey: department.key,
+      features: resolveFeatures(user.role, department.key, department.features?.[user.role]),
+    };
+  } catch {
+    securityEvent("session.invalid_policy", user);
+    return null;
+  }
+}
+export async function requireUser(step) {
+  const user = await userFromSession();
+  if (!user) redirect("/login");
+  if (user.needsPasswordChange && step !== "password") redirect("/password");
+  return user;
+}
+export async function requireFeature(feature) {
+  const user = await requireUser();
+  if (!hasFeature(user, feature)) {
+    securityEvent("route.denied", user);
+    redirect("/dashboard?notice=feature_denied");
+  }
+  return user;
+}
 }
 export async function requireUser(step) {
   const user = await userFromSession();

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 const config = {
   turbopack: { root: fileURLToPath(new URL(".", import.meta.url)) },
   poweredByHeader: false,
+  devIndicators: false,
   productionBrowserSourceMaps: false,
   experimental: { serverActions: { bodySizeLimit: "64kb" } },
   async headers() {
@@ -11,6 +12,9 @@ const config = {
       {
         source: "/:path*",
         headers: [
+          ...(process.env.NODE_ENV === "production"
+            ? [{ key: "Strict-Transport-Security", value: "max-age=31536000" }]
+            : []),
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "same-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },

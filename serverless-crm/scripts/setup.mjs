@@ -18,6 +18,26 @@ try {
     d.collection("sessions").createIndex({ userId: 1 }),
     d.collection("limits").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     d.collection("summaries").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    d.collection("commandDrafts").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    d.collection("attendance").createIndex({ ownerId: 1, day: -1 }, { unique: true }),
+    d.collection("attendance").createIndex({ day: 1, departmentId: 1 }),
+    d.collection("referrals").createIndex({ senderId: 1, departmentId: 1, updatedAt: -1 }),
+    d.collection("referrals").createIndex({ hrDepartmentId: 1, updatedAt: -1 }),
+    d
+      .collection("referrals")
+      .createIndex(
+        { leadId: 1, senderId: 1 },
+        { unique: true, partialFilterExpression: { active: true, leadId: { $exists: true } } },
+      ),
+    ...[
+      ["tasks", "title"],
+      ["users", "name"],
+      ["leads", "name"],
+    ].map(([collection, field]) =>
+      d
+        .collection(collection)
+        .createIndex({ [field]: 1, departmentId: 1 }, { collation: { locale: "en", strength: 2 } }),
+    ),
     d.collection("audit").createIndex({ at: -1 }),
     ...["leads", "tasks"].flatMap((n) => [
       d.collection(n).createIndex({ updatedAt: -1, _id: -1 }),
