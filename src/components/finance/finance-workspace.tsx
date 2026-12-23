@@ -18,6 +18,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { SectionCard } from "@/components/shared/section-card";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TasksWorkspace } from "@/components/tasks/tasks-workspace";
 import { downloadCsv } from "@/lib/format";
 import { createId, useApp } from "@/store/app-store";
 import type { InvoiceStatus } from "@/types";
@@ -139,6 +140,9 @@ export function FinanceWorkspace() {
           <TabsTrigger value="budgets" className="text-xs">
             Budgets
           </TabsTrigger>
+          <TabsTrigger value="tasks" className="text-xs">
+            Tasks
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="mt-0">
@@ -175,6 +179,10 @@ export function FinanceWorkspace() {
           >
             <BudgetsTable rows={budgetRows} />
           </SectionCard>
+        </TabsContent>
+
+        <TabsContent value="tasks" className="mt-0">
+          <TasksWorkspace defaultDepartment="Finance" embedded />
         </TabsContent>
       </Tabs>
 
