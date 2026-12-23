@@ -16,6 +16,7 @@ import { DetailSheet } from "@/components/shared/detail-sheet";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { downloadCsv } from "@/lib/format";
+import { TasksWorkspace } from "@/components/tasks/tasks-workspace";
 import { createId, useApp } from "@/store/app-store";
 import type { CandidateStage, OfferStatus } from "@/types";
 
@@ -206,6 +207,9 @@ export function HrWorkspace() {
           <TabsTrigger value="offers" className="text-xs">
             Offers
           </TabsTrigger>
+          <TabsTrigger value="tasks" className="text-xs">
+            Tasks
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="mt-0">
@@ -261,6 +265,10 @@ export function HrWorkspace() {
               onStatusChange={updateOfferStatus}
             />
           </SectionCard>
+        </TabsContent>
+
+        <TabsContent value="tasks" className="mt-0">
+          <TasksWorkspace defaultDepartment="Human Resources" embedded />
         </TabsContent>
       </Tabs>
 
